@@ -156,6 +156,61 @@ const INITIAL_STATE = {
 };
 
 let state = JSON.parse(JSON.stringify(INITIAL_STATE));
+state.scriptStep = 0;
+state.scriptText = '';
+let scriptTimers = [];
+
+function clearScriptTimers() {
+  scriptTimers.forEach(t => clearTimeout(t));
+  scriptTimers = [];
+}
+
+function playDemoScript() {
+  clearScriptTimers();
+  state = JSON.parse(JSON.stringify(INITIAL_STATE));
+  state.scriptStep = 1;
+  state.scriptText = 'STEP 1/3 · Lead 360 detects stalled $18.5k US agency deal — AI drafts cited WhatsApp reply';
+  render();
+
+  scriptTimers.push(setTimeout(() => {
+    selectLead('lead-1');
+    confirmMemory('lead-1', 'm3');
+  }, 2600));
+
+  scriptTimers.push(setTimeout(() => {
+    state.scriptStep = 2;
+    state.scriptText = 'STEP 2/3 · Human-in-the-Loop Gate: 1-click Approve dispatches WhatsApp & moves Apex deal to Proposal';
+    render();
+  }, 5800));
+
+  scriptTimers.push(setTimeout(() => {
+    handleApproval('apr-101', 'approved');
+  }, 8200));
+
+  scriptTimers.push(setTimeout(() => {
+    handleApproval('apr-102', 'approved');
+  }, 11400));
+
+  scriptTimers.push(setTimeout(() => {
+    state.tab = 'inbox';
+    state.selectedThreadId = 'lead-1';
+    state.scriptText = 'STEP 2/3 · Approved reply synced live into Unified WhatsApp & Slack Inbox (0 unapproved sends)';
+    render();
+  }, 14800));
+
+  scriptTimers.push(setTimeout(() => {
+    state.tab = 'followups';
+    state.scriptStep = 3;
+    state.scriptText = 'STEP 3/3 · 5-Step Follow-Up Engine + Immutable Audit Trail logged with idempotent requestKeys';
+    render();
+  }, 20500));
+
+  scriptTimers.push(setTimeout(() => {
+    state.tab = 'pipeline';
+    state.scriptText = 'COMPLETE · Median response 4.2h -> 6.2m | 0 unapproved sends | 0 duplicate CRM records';
+    render();
+  }, 27000));
+}
 
 function showToast(msg) {
   state.toast = msg;
@@ -561,6 +616,7 @@ function render() {
           <span class="chip green">Zero-Key Static Demo</span>
         </div>
         <div class="topbar-actions">
+          <button class="btn btn-primary btn-sm" onclick="playDemoScript()">▶ Play 30s Demo Script</button>
           <button class="btn btn-sm ${state.outboundPaused?'btn-danger':''}" onclick="togglePause()">
             ${state.outboundPaused ? 'Resume Outbound' : 'Pause Outbound'}
           </button>
@@ -580,8 +636,22 @@ function render() {
         </div>
       </div>
     </main>
-    ${state.toast ? `<div class="toast">${state.toast}</div>` : ''}
+    ${state.toast && !state.scriptStep ? `<div class="toast">${state.toast}</div>` : ''}
+    ${state.scriptStep ? `
+      <div class="script-banner">
+        <span class="script-step-pill">LIVE DEMO SCRIPT</span>
+        <span class="script-step-text">${state.scriptText}</span>
+        <div class="script-dots">
+          <span class="script-dot ${state.scriptStep > 1 ? 'done' : 'active'}"></span>
+          <span class="script-dot ${state.scriptStep > 2 ? 'done' : state.scriptStep === 2 ? 'active' : ''}"></span>
+          <span class="script-dot ${state.scriptStep >= 3 ? 'done' : ''}"></span>
+        </div>
+      </div>
+    ` : ''}
   `;
 }
 
 render();
+if (new URLSearchParams(window.location.search).get('autoplay') === '1') {
+  setTimeout(playDemoScript, 500);
+}

@@ -220,6 +220,25 @@ html, body {
   padding: 10px 16px; border-radius: 9px; font-size: 13px; font-weight: 600;
   box-shadow: 0 10px 25px rgba(15,23,42,0.22); z-index: 99;
 }
+.script-banner {
+  position: fixed; left: 268px; right: 24px; bottom: 18px;
+  background: rgba(11, 21, 40, 0.96); color: #f8fafc;
+  border: 1.5px solid #38bdf8; border-radius: 12px;
+  padding: 13px 20px; display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; box-shadow: 0 14px 36px rgba(15,23,42,0.32); z-index: 100;
+}
+.script-step-pill {
+  background: #2563eb; color: #fff; padding: 4px 11px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.04em; white-space: nowrap;
+}
+.script-step-text { font-size: 15px; font-weight: 700; flex: 1; }
+.script-dots { display: flex; gap: 6px; }
+.script-dot { width: 28px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.2); }
+.script-dot.done { background: #10b981; }
+.script-dot.active { background: #38bdf8; }
+.pulse-ring {
+  outline: 3px solid #2563eb; outline-offset: 2px; transition: outline 0.25s ease;
+}
 @media (max-width: 1024px) {
   .grid-4, .grid-2, .grid-2-eq, .kanban, .inbox-layout { grid-template-columns: 1fr; }
   .sidebar { width: 200px; }
