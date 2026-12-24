@@ -16,9 +16,10 @@
       --accent: #3b82f6;
       --danger: #ef4444;
       --ok: #22c55e;
-      --prompt-size: 26px;
-      --prompt-opacity: 0.62;
-      --prompt-height: 36vh;
+      --prompt-size: 22px;
+      --prompt-opacity: 0.55;
+      --prompt-height: 28vh;
+      --prompt-top: 8vh;
     }
 
     * {
@@ -100,21 +101,23 @@
       opacity: 0;
     }
 
-    /* Top Teleprompter Overlay (hugging the front camera lens!) */
+    /* Teleprompter Overlay (narrow centered box to eliminate eye-roll) */
     #prompterOverlay {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
+      top: var(--prompt-top);
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(90vw, 320px);
       height: var(--prompt-height);
-      padding-top: env(safe-area-inset-top, 8px);
       background: rgba(8, 11, 18, var(--prompt-opacity));
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
       z-index: 10;
       display: flex;
       flex-direction: column;
+      overflow: hidden;
     }
 
     /* Eye-line reading indicator near top camera */
@@ -558,8 +561,13 @@
       </div>
 
       <div class="field">
-        <label><span>提词框高度</span><span id="heightVal">36%</span></label>
-        <input type="range" id="heightSlider" min="22" max="60" step="2" value="36" />
+        <label><span>提词框上下位置 (调到视线齐平)</span><span id="topVal">8%</span></label>
+        <input type="range" id="topSlider" min="0" max="45" step="1" value="8" />
+      </div>
+
+      <div class="field">
+        <label><span>提词框高度</span><span id="heightVal">28%</span></label>
+        <input type="range" id="heightSlider" min="18" max="55" step="2" value="28" />
       </div>
 
       <div class="field">
@@ -593,87 +601,72 @@
     const PRESETS = [
       {
         id: 'crm',
-        title: '#1 AI-Native B2B CRM (32s)',
+        title: '#1 AI-Native B2B CRM (60w · 30s)',
         targetSec: 32,
-        speed: 36,
-        text: `[0-8s Hook]
-B2B teams lose warm deals every week to slow WhatsApp and Slack follow-ups — but letting an AI bot message clients unsupervised is too risky.
-// 痛点：跟进太慢丢单，全自动 AI 乱发消息又有风控风险
+        speed: 30,
+        text: `Most AI sales bots fail because they either drop leads or send embarrassing messages without permission.
 
-[8-22s Solution]
-So I built an AI-Native B2B CRM. Incoming messages update one SQL source of truth and trigger an automatic 48-hour follow-up engine. Before anything goes out, a one-click approval card puts you in full control.
-// 方案：单 SQL 真相源 + 48h 自动跟进 + 发消息前一键人工审批
+Here's how I fixed that.
 
-[22-32s Result]
-Lead response drops from four hours to six minutes — with zero unapproved messages. Try the live demo link in my portfolio.`
+Every incoming lead is automatically enriched, checked for duplicates, and routed into a human-in-the-loop approval queue.
+
+You review the draft in one click, and it syncs live to Slack, WhatsApp, and your CRM.
+
+Zero unapproved sends, zero manual copy-paste.`
       },
       {
         id: 'opendot',
-        title: '#2 Cloud Browser & Multi-Agent (32s)',
+        title: '#2 OrbitOps Multi-Agent Hub (60w · 30s)',
         targetSec: 32,
-        speed: 36,
-        text: `[0-8s Hook]
-Long browser automations break all the time from timeouts or restarts — and rerunning them from scratch creates duplicate CRM writes.
-// 痛点：长任务浏览器自动化常超时中断，重跑还会重复写入
+        speed: 30,
+        text: `Long-running browser automations usually crash halfway through and lose all progress.
 
-[8-22s Solution]
-I built this Cloud Browser and Multi-Agent Hub on Cloudflare Workers and Durable Objects. Four specialized agents run with step-level checkpoints, so after any crash it resumes right where it stopped without replaying side effects.
-// 方案：4 个专职 Agent + 步骤级断点，崩溃后原地续跑不重放
+I built this multi-agent orchestration hub to make them durable.
 
-[22-32s Result]
-That gives you crash recovery in under four hundred milliseconds and full trace visibility. Click the live sandbox to test it.`
+Each browser task runs with state checkpoints, automatic retries, and live failure alerts.
+
+If a page changes or times out, it recovers cleanly instead of failing silently — so your team can trust the pipeline to finish.`
       },
       {
         id: 'discord',
-        title: '#3 Discord ↔ Trello Bot (30s)',
+        title: '#3 Discord ↔ Trello Bot (60w · 30s)',
         targetSec: 30,
-        speed: 34,
-        text: `[0-8s Hook]
-Standard Trello-to-Discord webhooks flood your channel with forty noisy pings a day until everyone mutes it.
-// 痛点：原生 Webhook 每天刷屏 40+ 条，全员屏蔽频道
+        speed: 30,
+        text: `Standard Zapier or webhook syncs between Discord and Trello quickly turn into infinite loops and channel spam.
 
-[8-20s Solution]
-I built a Python two-way sync bot that edits one single pinned Discord board in place via PATCH, while letting your team create or move Trello cards right from Discord.
-// 方案：Python 双向同步，原地更新单条置顶消息
+I engineered this two-way sync bot with strict state tracking and event filtering.
 
-[20-30s Result]
-Over ninety-five percent less channel noise, sub-second sync, and zero missed sprint updates.`
+Updates move cleanly in both directions, duplicate triggers are blocked at the source, and your team only sees actionable changes instead of nonstop noise.`
       },
       {
         id: 'dedupe',
-        title: '#4 B2B Lead Dedupe Audit (30s)',
+        title: '#4 B2B Lead Dedupe Audit (60w · 30s)',
         targetSec: 30,
-        speed: 34,
-        text: `[0-8s Hook]
-When leads come in from forms, scrapers, and Zapier at the same time, race-condition retries slip past normal checks and pollute your CRM.
-// 痛点：多渠道并发写入绕过普通查重，污染客户库
+        speed: 30,
+        text: `When leads pour in from forms, scrapers, and Zapier at the same time, concurrent retries slip past normal checks and pollute your CRM.
 
-[8-20s Solution]
-I engineered a four-stage Python cleaning pipeline backed by a PostgreSQL composite unique constraint and atomic upserts, verified with a twelve-worker concurrency stress test.
-// 方案：4 阶段清洗 + Postgres 复合唯一键原子 Upsert + 12 并发压测
+I built a four-stage Python cleaning pipeline backed by a PostgreSQL composite unique key and atomic upserts.
 
-[20-30s Result]
-Under twelve simultaneous duplicate webhooks, duplicate records dropped from nine down to zero.`
+In a twelve-worker concurrency stress test, duplicate records dropped from nine down to zero.`
       },
       {
         id: 'custom',
         title: '+ 自定义脚本 (Custom)',
         targetSec: 30,
-        speed: 36,
-        text: `在这里粘贴或输入你想念的任何中英文台词。
-
-点击下方中间红色按钮，即可 3 秒倒计时后边看提词器边录像。`
+        speed: 30,
+        text: `在这里粘贴或输入你想念的任何中英文台词。`
       }
     ];
 
-    const STORAGE_KEY = 'pocket_prompter_v1';
+    const STORAGE_KEY = 'pocket_prompter_v2';
     let state = {
       presetId: 'crm',
       customTexts: {},
-      speed: 36,
-      size: 26,
-      height: 36,
-      opacity: 62,
+      speed: 30,
+      size: 22,
+      topPos: 8,
+      height: 28,
+      opacity: 55,
       mirrorText: false,
       countdown: true,
       showNotes: true,
@@ -782,6 +775,7 @@ Under twelve simultaneous duplicate webhooks, duplicate records dropped from nin
 
     function applyVisualSettings() {
       document.documentElement.style.setProperty('--prompt-size', state.size + 'px');
+      document.documentElement.style.setProperty('--prompt-top', state.topPos + 'vh');
       document.documentElement.style.setProperty('--prompt-height', state.height + 'vh');
       document.documentElement.style.setProperty('--prompt-opacity', (state.opacity / 100).toFixed(2));
       scriptViewport.classList.toggle('mirrored', state.mirrorText);
@@ -795,6 +789,8 @@ Under twelve simultaneous duplicate webhooks, duplicate records dropped from nin
       document.getElementById('speedVal').textContent = state.speed;
       document.getElementById('sizeSlider').value = state.size;
       document.getElementById('sizeVal').textContent = state.size + 'px';
+      document.getElementById('topSlider').value = state.topPos;
+      document.getElementById('topVal').textContent = state.topPos + '%';
       document.getElementById('heightSlider').value = state.height;
       document.getElementById('heightVal').textContent = state.height + '%';
       document.getElementById('opacitySlider').value = state.opacity;
@@ -848,6 +844,11 @@ Under twelve simultaneous duplicate webhooks, duplicate records dropped from nin
     });
     document.getElementById('sizeSlider').addEventListener('input', e => {
       state.size = Number(e.target.value);
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('topSlider').addEventListener('input', e => {
+      state.topPos = Number(e.target.value);
       saveState();
       applyVisualSettings();
     });
