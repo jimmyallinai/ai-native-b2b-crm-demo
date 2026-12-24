@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Pocket Prompter — Mobile Teleprompter</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: rgba(17, 22, 32, 0.88);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --ok: #22c55e;
+      --prompt-size: 26px;
+      --prompt-opacity: 0.62;
+      --prompt-height: 36vh;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    /* Fullscreen Camera Stage */
+    #stage {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      overflow: hidden;
+    }
+
+    #cameraVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      background: #000;
+    }
+
+    #cameraVideo.rear {
+      transform: none;
+    }
+
+    body.prompt-only #cameraVideo,
+    body.prompt-only #avatarGuide {
+      display: none;
+    }
+
+    body.prompt-only #prompterOverlay {
+      height: calc(100vh - 150px);
+      background: rgba(11, 14, 20, 0.98);
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* Optional PiP Avatar Framing Circle Guide */
+    #avatarGuide {
+      position: fixed;
+      left: 50%;
+      bottom: 155px;
+      transform: translateX(-50%);
+      width: 210px;
+      height: 210px;
+      border-radius: 50%;
+      border: 2px dashed rgba(59, 130, 246, 0.65);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.18);
+      pointer-events: none;
+      z-index: 5;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 10px;
+      transition: opacity 0.2s;
+    }
+
+    #avatarGuide span {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.85);
+      background: rgba(0, 0, 0, 0.55);
+      padding: 2px 8px;
+      border-radius: 99px;
+    }
+
+    #avatarGuide.hidden {
+      opacity: 0;
+    }
+
+    /* Top Teleprompter Overlay (hugging the front camera lens!) */
+    #prompterOverlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--prompt-height);
+      padding-top: env(safe-area-inset-top, 8px);
+      background: rgba(8, 11, 18, var(--prompt-opacity));
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Eye-line reading indicator near top camera */
+    #eyeLine {
+      position: absolute;
+      top: calc(env(safe-area-inset-top, 8px) + 46px);
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, rgba(59,130,246,0.9), rgba(59,130,246,0.15), rgba(59,130,246,0.9));
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    #topStatus {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px 4px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+
+    .rec-dot.live {
+      background: var(--danger);
+      box-shadow: 0 0 8px var(--danger);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    #scriptViewport {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 18px 65% 18px;
+      -webkit-overflow-scrolling: touch;
+      scroll-behavior: auto;
+    }
+
+    #scriptViewport.mirrored {
+      transform: scaleX(-1);
+    }
+
+    #scriptContent {
+      font-size: var(--prompt-size);
+      line-height: 1.48;
+      font-weight: 600;
+      color: #ffffff;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: none;
+    }
+
+    .cue-tag {
+      display: inline-block;
+      font-size: 0.55em;
+      font-weight: 700;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.25);
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      border-radius: 6px;
+      padding: 1px 6px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .cn-note {
+      display: block;
+      font-size: 0.58em;
+      font-weight: 500;
+      color: #cbd5e1;
+      margin-top: 2px;
+      margin-bottom: 10px;
+      opacity: 0.85;
+    }
+
+    body.hide-notes .cn-note {
+      display: none;
+    }
+
+    /* Countdown Overlay */
+    #countdownOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.45);
+      font-size: 96px;
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.8);
+    }
+
+    /* Bottom Dock */
+    #bottomDock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 20;
+      background: linear-gradient(to top, rgba(8, 11, 18, 0.96) 70%, rgba(8, 11, 18, 0));
+      padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .quick-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .main-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 12px;
+    }
+
+    #recordBtn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 4px solid #fff;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    #recordBtnInner {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: var(--danger);
+      transition: all 0.18s ease;
+    }
+
+    #recordBtn.recording #recordBtnInner {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+    }
+
+    .circle-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* Drawer / Modal for Scripts & Settings */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: 560px;
+      max-height: 86vh;
+      background: #111827;
+      border-top-left-radius: 20px;
+      border-top-right-radius: 20px;
+      border-top: 1px solid var(--border);
+      padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .sheet-header h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    select, textarea {
+      width: 100%;
+      background: #0b0e14;
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    textarea {
+      min-height: 190px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* Playback / Download Modal */
+    #previewVideo {
+      width: 100%;
+      max-height: 46vh;
+      border-radius: 12px;
+      background: #000;
+    }
+
+    .download-btn {
+      width: 100%;
+      justify-content: center;
+      padding: 13px;
+      font-size: 15px;
+      background: var(--ok);
+      border-color: var(--ok);
+      color: #052e16;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    #cameraBanner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 8;
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      text-align: center;
+      max-width: 86vw;
+      display: none;
+    }
+
+    #cameraBanner p {
+      margin: 0 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="stage">
+    <video id="cameraVideo" autoplay playsinline muted></video>
+  </div>
+
+  <!-- Circular framing guide so your head fits nicely in the video PiP bubble -->
+  <div id="avatarGuide">
+    <span>把头放进圆框内 (头像画中画安全区)</span>
+  </div>
+
+  <div id="cameraBanner">
+    <p id="cameraBannerMsg">点击下方按钮开启前置摄像头与麦克风，即可边看提词器边录像。</p>
+    <button class="btn active" id="initCamBtn">开启摄像头和麦克风</button>
+  </div>
+
+  <!-- Top Teleprompter -->
+  <div id="prompterOverlay">
+    <div id="eyeLine"></div>
+    <div id="topStatus">
+      <div class="pill">
+        <span class="rec-dot" id="recDot"></span>
+        <span id="timerText">00:00</span>
+        <span style="opacity:0.5">/</span>
+        <span id="targetDurText">00:32</span>
+      </div>
+      <div class="pill" id="scriptTitleBadge" style="max-width:56%; overflow:hidden; text-overflow:ellipsis;">
+        #1 AI-Native B2B CRM
+      </div>
+    </div>
+    <div id="scriptViewport">
+      <div id="scriptContent"></div>
+    </div>
+  </div>
+
+  <div id="countdownOverlay">3</div>
+
+  <!-- Bottom Controls -->
+  <div id="bottomDock">
+    <div class="quick-row">
+      <button class="btn" id="openScriptBtn">📝 选稿/改词</button>
+      <button class="btn" id="openSettingsBtn">⚙️ 语速/字号</button>
+      <button class="btn" id="toggleScrollBtn">▶ 仅滚词</button>
+      <button class="btn" id="toggleModeBtn">📜 纯提词</button>
+      <button class="btn" id="flipCamBtn">🔄 切镜头</button>
+    </div>
+
+    <div class="main-controls">
+      <button class="circle-btn" id="resetBtn" title="回到开头">⏮</button>
+      <button id="recordBtn" title="开始/停止录制">
+        <div id="recordBtnInner"></div>
+      </button>
+      <button class="circle-btn" id="guideBtn" title="头像参考圆框">⭕</button>
+    </div>
+  </div>
+
+  <!-- Script Picker & Editor Sheet -->
+  <div class="modal-backdrop" id="scriptModal">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h3>📝 口播脚本 (已对齐 4 条视频时长)</h3>
+        <button class="btn" data-close="scriptModal">完成</button>
+      </div>
+
+      <div class="field">
+        <label><span>切换预设脚本</span><span id="wordCountInfo">0 words</span></label>
+        <select id="presetSelect"></select>
+      </div>
+
+      <div class="field">
+        <label><span>直接编辑台词（自动保存在本机）</span><span>支持 [0-8s] 标签</span></label>
+        <textarea id="scriptEditor"></textarea>
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button class="btn" id="toggleNotesBtn" style="flex:1; justify-content:center;">显示/隐藏中文提示</button>
+        <button class="btn" id="restorePresetBtn" style="flex:1; justify-content:center;">重置当前预设词</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Sheet -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h3>⚙️ 提词器参数</h3>
+        <button class="btn" data-close="settingsModal">完成</button>
+      </div>
+
+      <div class="field">
+        <label><span>滚动速度 (px/s)</span><span id="speedVal">36</span></label>
+        <input type="range" id="speedSlider" min="12" max="110" step="2" value="36" />
+      </div>
+
+      <div class="field">
+        <label><span>字体大小</span><span id="sizeVal">26px</span></label>
+        <input type="range" id="sizeSlider" min="18" max="44" step="1" value="26" />
+      </div>
+
+      <div class="field">
+        <label><span>提词框高度</span><span id="heightVal">36%</span></label>
+        <input type="range" id="heightSlider" min="22" max="60" step="2" value="36" />
+      </div>
+
+      <div class="field">
+        <label><span>背景透明度</span><span id="opacityVal">62%</span></label>
+        <input type="range" id="opacitySlider" min="20" max="95" step="5" value="62" />
+      </div>
+
+      <div class="toggle-grid">
+        <button class="btn" id="mirrorTextBtn" style="justify-content:center;">🪞 文字镜像: 关</button>
+        <button class="btn" id="countdownToggleBtn" style="justify-content:center;">⏱ 3秒倒计时: 开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recorded Video Preview & Download Sheet -->
+  <div class="modal-backdrop" id="previewModal">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h3>🎬 录制完成</h3>
+        <button class="btn" data-close="previewModal">重录</button>
+      </div>
+      <video id="previewVideo" controls playsinline></video>
+      <a id="downloadLink" class="btn download-btn" download="upwork-talk-track.mp4">⬇️ 保存视频到手机</a>
+      <p style="margin:0; font-size:12px; color:#94a3b8; line-height:1.5;">
+        提示：拍完第 1 条传给我，我直接提取你的音色克隆其余 3 条，并把你的圆形头像 + 音频自动合进昨天那 4 个无声视频。
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const PRESETS = [
+      {
+        id: 'crm',
+        title: '#1 AI-Native B2B CRM (32s)',
+        targetSec: 32,
+        speed: 36,
+        text: `[0-8s Hook]
+B2B teams lose warm deals every week to slow WhatsApp and Slack follow-ups — but letting an AI bot message clients unsupervised is too risky.
+// 痛点：跟进太慢丢单，全自动 AI 乱发消息又有风控风险
+
+[8-22s Solution]
+So I built an AI-Native B2B CRM. Incoming messages update one SQL source of truth and trigger an automatic 48-hour follow-up engine. Before anything goes out, a one-click approval card puts you in full control.
+// 方案：单 SQL 真相源 + 48h 自动跟进 + 发消息前一键人工审批
+
+[22-32s Result]
+Lead response drops from four hours to six minutes — with zero unapproved messages. Try the live demo link in my portfolio.`
+      },
+      {
+        id: 'opendot',
+        title: '#2 Cloud Browser & Multi-Agent (32s)',
+        targetSec: 32,
+        speed: 36,
+        text: `[0-8s Hook]
+Long browser automations break all the time from timeouts or restarts — and rerunning them from scratch creates duplicate CRM writes.
+// 痛点：长任务浏览器自动化常超时中断，重跑还会重复写入
+
+[8-22s Solution]
+I built this Cloud Browser and Multi-Agent Hub on Cloudflare Workers and Durable Objects. Four specialized agents run with step-level checkpoints, so after any crash it resumes right where it stopped without replaying side effects.
+// 方案：4 个专职 Agent + 步骤级断点，崩溃后原地续跑不重放
+
+[22-32s Result]
+That gives you crash recovery in under four hundred milliseconds and full trace visibility. Click the live sandbox to test it.`
+      },
+      {
+        id: 'discord',
+        title: '#3 Discord ↔ Trello Bot (30s)',
+        targetSec: 30,
+        speed: 34,
+        text: `[0-8s Hook]
+Standard Trello-to-Discord webhooks flood your channel with forty noisy pings a day until everyone mutes it.
+// 痛点：原生 Webhook 每天刷屏 40+ 条，全员屏蔽频道
+
+[8-20s Solution]
+I built a Python two-way sync bot that edits one single pinned Discord board in place via PATCH, while letting your team create or move Trello cards right from Discord.
+// 方案：Python 双向同步，原地更新单条置顶消息
+
+[20-30s Result]
+Over ninety-five percent less channel noise, sub-second sync, and zero missed sprint updates.`
+      },
+      {
+        id: 'dedupe',
+        title: '#4 B2B Lead Dedupe Audit (30s)',
+        targetSec: 30,
+        speed: 34,
+        text: `[0-8s Hook]
+When leads come in from forms, scrapers, and Zapier at the same time, race-condition retries slip past normal checks and pollute your CRM.
+// 痛点：多渠道并发写入绕过普通查重，污染客户库
+
+[8-20s Solution]
+I engineered a four-stage Python cleaning pipeline backed by a PostgreSQL composite unique constraint and atomic upserts, verified with a twelve-worker concurrency stress test.
+// 方案：4 阶段清洗 + Postgres 复合唯一键原子 Upsert + 12 并发压测
+
+[20-30s Result]
+Under twelve simultaneous duplicate webhooks, duplicate records dropped from nine down to zero.`
+      },
+      {
+        id: 'custom',
+        title: '+ 自定义脚本 (Custom)',
+        targetSec: 30,
+        speed: 36,
+        text: `在这里粘贴或输入你想念的任何中英文台词。
+
+点击下方中间红色按钮，即可 3 秒倒计时后边看提词器边录像。`
+      }
+    ];
+
+    const STORAGE_KEY = 'pocket_prompter_v1';
+    let state = {
+      presetId: 'crm',
+      customTexts: {},
+      speed: 36,
+      size: 26,
+      height: 36,
+      opacity: 62,
+      mirrorText: false,
+      countdown: true,
+      showNotes: true,
+      promptOnly: false,
+      showGuide: true,
+      facingMode: 'user'
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      state = { ...state, ...saved };
+    } catch (_) {}
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
+
+    // DOM refs
+    const videoEl = document.getElementById('cameraVideo');
+    const avatarGuide = document.getElementById('avatarGuide');
+    const cameraBanner = document.getElementById('cameraBanner');
+    const cameraBannerMsg = document.getElementById('cameraBannerMsg');
+    const scriptViewport = document.getElementById('scriptViewport');
+    const scriptContent = document.getElementById('scriptContent');
+    const presetSelect = document.getElementById('presetSelect');
+    const scriptEditor = document.getElementById('scriptEditor');
+    const scriptTitleBadge = document.getElementById('scriptTitleBadge');
+    const targetDurText = document.getElementById('targetDurText');
+    const timerText = document.getElementById('timerText');
+    const recDot = document.getElementById('recDot');
+    const wordCountInfo = document.getElementById('wordCountInfo');
+    const recordBtn = document.getElementById('recordBtn');
+    const toggleScrollBtn = document.getElementById('toggleScrollBtn');
+    const toggleModeBtn = document.getElementById('toggleModeBtn');
+    const countdownOverlay = document.getElementById('countdownOverlay');
+
+    // Runtime state
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let isScrolling = false;
+    let scrollRaf = null;
+    let lastTs = 0;
+    let recStartMs = 0;
+    let timerInterval = null;
+    let wakeLock = null;
+    let lastBlobUrl = null;
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = String(Math.floor(s / 60)).padStart(2, '0');
+      const r = String(s % 60).padStart(2, '0');
+      return `${m}:${r}`;
+    }
+
+    function getCurrentPreset() {
+      return PRESETS.find(p => p.id === state.presetId) || PRESETS[0];
+    }
+
+    function getCurrentText() {
+      const p = getCurrentPreset();
+      return state.customTexts[p.id] ?? p.text;
+    }
+
+    function renderScript() {
+      const p = getCurrentPreset();
+      const raw = getCurrentText();
+      scriptTitleBadge.textContent = p.title;
+      targetDurText.textContent = fmtTime(p.targetSec);
+      scriptEditor.value = raw;
+
+      const spokenWords = raw
+        .split('\n')
+        .filter(line => !line.trim().startsWith('//') && !/^\[.*\]$/.test(line.trim()))
+        .join(' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+      wordCountInfo.textContent = `~${spokenWords} words`;
+
+      // Format cues & // notes safely
+      const escaped = raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      const html = escaped
+        .split('\n')
+        .map(line => {
+          const t = line.trim();
+          if (t.startsWith('//')) {
+            return `<span class="cn-note">${t.replace(/^\/\/\s*/, '💡 ')}</span>`;
+          }
+          if (/^\[[^\]]+\]/.test(t)) {
+            return line.replace(/^(\[[^\]]+\])/, '<span class="cue-tag">$1</span>');
+          }
+          return line;
+        })
+        .join('\n');
+
+      scriptContent.innerHTML = html;
+    }
+
+    function applyVisualSettings() {
+      document.documentElement.style.setProperty('--prompt-size', state.size + 'px');
+      document.documentElement.style.setProperty('--prompt-height', state.height + 'vh');
+      document.documentElement.style.setProperty('--prompt-opacity', (state.opacity / 100).toFixed(2));
+      scriptViewport.classList.toggle('mirrored', state.mirrorText);
+      document.body.classList.toggle('hide-notes', !state.showNotes);
+      document.body.classList.toggle('prompt-only', state.promptOnly);
+      avatarGuide.classList.toggle('hidden', !state.showGuide || state.promptOnly);
+      toggleModeBtn.classList.toggle('active', state.promptOnly);
+      toggleModeBtn.textContent = state.promptOnly ? '🎥 镜头模式' : '📜 纯提词';
+
+      document.getElementById('speedSlider').value = state.speed;
+      document.getElementById('speedVal').textContent = state.speed;
+      document.getElementById('sizeSlider').value = state.size;
+      document.getElementById('sizeVal').textContent = state.size + 'px';
+      document.getElementById('heightSlider').value = state.height;
+      document.getElementById('heightVal').textContent = state.height + '%';
+      document.getElementById('opacitySlider').value = state.opacity;
+      document.getElementById('opacityVal').textContent = state.opacity + '%';
+      document.getElementById('mirrorTextBtn').textContent = `🪞 文字镜像: ${state.mirrorText ? '开' : '关'}`;
+      document.getElementById('countdownToggleBtn').textContent = `⏱ 3秒倒计时: ${state.countdown ? '开' : '关'}`;
+    }
+
+    // Populate preset dropdown
+    PRESETS.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.title;
+      presetSelect.appendChild(opt);
+    });
+    presetSelect.value = state.presetId;
+
+    presetSelect.addEventListener('change', () => {
+      state.presetId = presetSelect.value;
+      const p = getCurrentPreset();
+      state.speed = p.speed;
+      scriptViewport.scrollTop = 0;
+      saveState();
+      applyVisualSettings();
+      renderScript();
+    });
+
+    scriptEditor.addEventListener('input', () => {
+      state.customTexts[state.presetId] = scriptEditor.value;
+      saveState();
+      renderScript();
+    });
+
+    document.getElementById('restorePresetBtn').addEventListener('click', () => {
+      delete state.customTexts[state.presetId];
+      saveState();
+      renderScript();
+    });
+
+    document.getElementById('toggleNotesBtn').addEventListener('click', () => {
+      state.showNotes = !state.showNotes;
+      saveState();
+      applyVisualSettings();
+    });
+
+    // Settings listeners
+    document.getElementById('speedSlider').addEventListener('input', e => {
+      state.speed = Number(e.target.value);
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('sizeSlider').addEventListener('input', e => {
+      state.size = Number(e.target.value);
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('heightSlider').addEventListener('input', e => {
+      state.height = Number(e.target.value);
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('opacitySlider').addEventListener('input', e => {
+      state.opacity = Number(e.target.value);
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('mirrorTextBtn').addEventListener('click', () => {
+      state.mirrorText = !state.mirrorText;
+      saveState();
+      applyVisualSettings();
+    });
+    document.getElementById('countdownToggleBtn').addEventListener('click', () => {
+      state.countdown = !state.countdown;
+      saveState();
+      applyVisualSettings();
+    });
+
+    // Modals
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    document.getElementById('openScriptBtn').addEventListener('click', () => openModal('scriptModal'));
+    document.getElementById('openSettingsBtn').addEventListener('click', () => openModal('settingsModal'));
+    document.querySelectorAll('[data-close]').forEach(btn => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.close));
+    });
+    document.querySelectorAll('.modal-backdrop').forEach(bg => {
+      bg.addEventListener('click', e => {
+        if (e.target === bg) bg.classList.remove('open');
+      });
+    });
+
+    // Scrolling engine
+    function startScroll() {
+      if (isScrolling) return;
+      isScrolling = true;
+      toggleScrollBtn.classList.add('active');
+      toggleScrollBtn.textContent = '⏸ 暂停滚词';
+      lastTs = performance.now();
+      function step(ts) {
+        if (!isScrolling) return;
+        const dt = (ts - lastTs) / 1000;
+        lastTs = ts;
+        scriptViewport.scrollTop += state.speed * dt;
+        scrollRaf = requestAnimationFrame(step);
+      }
+      scrollRaf = requestAnimationFrame(step);
+    }
+
+    function stopScroll() {
+      isScrolling = false;
+      toggleScrollBtn.classList.remove('active');
+      toggleScrollBtn.textContent = '▶ 仅滚词';
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+    }
+
+    toggleScrollBtn.addEventListener('click', () => {
+      if (isScrolling) stopScroll(); else startScroll();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      stopScroll();
+      scriptViewport.scrollTop = 0;
+      if (!isRecording) timerText.textContent = '00:00';
+    });
+
+    toggleModeBtn.addEventListener('click', () => {
+      state.promptOnly = !state.promptOnly;
+      saveState();
+      applyVisualSettings();
+      if (!state.promptOnly && !mediaStream) initCamera();
+    });
+
+    document.getElementById('guideBtn').addEventListener('click', () => {
+      state.showGuide = !state.showGuide;
+      saveState();
+      applyVisualSettings();
+    });
+
+    // Camera setup
+    async function initCamera() {
+      if (state.promptOnly) return;
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: state.facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true
+          }
+        });
+        videoEl.srcObject = mediaStream;
+        videoEl.classList.toggle('rear', state.facingMode === 'environment');
+        cameraBanner.style.display = 'none';
+      } catch (err) {
+        cameraBannerMsg.textContent = `无法打开摄像头/麦克风 (${err.name})。请确认在手机浏览器（Safari / Chrome）中打开并允许权限，或点下方「纯提词」模式配合手机原相机使用。`;
+        cameraBanner.style.display = 'block';
+      }
+    }
+
+    document.getElementById('initCamBtn').addEventListener('click', initCamera);
+
+    document.getElementById('flipCamBtn').addEventListener('click', () => {
+      state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+      saveState();
+      initCamera();
+    });
+
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (_) {}
+    }
+
+    function pickMimeType() {
+      const candidates = [
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm'
+      ];
+      for (const mime of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(mime)) {
+          return mime;
+        }
+      }
+      return '';
+    }
+
+    async function runCountdown() {
+      if (!state.countdown) return;
+      countdownOverlay.style.display = 'flex';
+      for (let n = 3; n >= 1; n--) {
+        countdownOverlay.textContent = String(n);
+        await new Promise(r => setTimeout(r, 850));
+      }
+      countdownOverlay.style.display = 'none';
+    }
+
+    async function startRecordingFlow() {
+      // In prompt-only mode, red button just starts/stops timed scrolling
+      if (state.promptOnly) {
+        if (isScrolling) {
+          stopScroll();
+          clearInterval(timerInterval);
+          recDot.classList.remove('live');
+          recordBtn.classList.remove('recording');
+        } else {
+          scriptViewport.scrollTop = 0;
+          await runCountdown();
+          recStartMs = Date.now();
+          recDot.classList.add('live');
+          recordBtn.classList.add('recording');
+          timerInterval = setInterval(() => {
+            timerText.textContent = fmtTime((Date.now() - recStartMs) / 1000);
+          }, 250);
+          startScroll();
+        }
+        return;
+      }
+
+      if (!mediaStream) {
+        await initCamera();
+        if (!mediaStream) return;
+      }
+
+      scriptViewport.scrollTop = 0;
+      await requestWakeLock();
+      await runCountdown();
+
+      recordedChunks = [];
+      const mime = pickMimeType();
+      try {
+        mediaRecorder = mime
+          ? new MediaRecorder(mediaStream, { mimeType: mime, videoBitsPerSecond: 3_500_000 })
+          : new MediaRecorder(mediaStream);
+      } catch (e) {
+        mediaRecorder = new MediaRecorder(mediaStream);
+      }
+
+      mediaRecorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const finalMime = mediaRecorder.mimeType || 'video/mp4';
+        const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
+        const blob = new Blob(recordedChunks, { type: finalMime });
+        if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+        lastBlobUrl = URL.createObjectURL(blob);
+
+        const pv = document.getElementById('previewVideo');
+        pv.src = lastBlobUrl;
+        const dl = document.getElementById('downloadLink');
+        dl.href = lastBlobUrl;
+        const p = getCurrentPreset();
+        dl.download = `jimmy_${p.id}_${Date.now()}.${ext}`;
+        openModal('previewModal');
+      };
+
+      mediaRecorder.start(500);
+      isRecording = true;
+      recStartMs = Date.now();
+      recordBtn.classList.add('recording');
+      recDot.classList.add('live');
+      timerText.textContent = '00:00';
+      timerInterval = setInterval(() => {
+        timerText.textContent = fmtTime((Date.now() - recStartMs) / 1000);
+      }, 250);
+      startScroll();
+    }
+
+    function stopRecordingFlow() {
+      isRecording = false;
+      stopScroll();
+      clearInterval(timerInterval);
+      recordBtn.classList.remove('recording');
+      recDot.classList.remove('live');
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+    }
+
+    recordBtn.addEventListener('click', () => {
+      if (isRecording) stopRecordingFlow();
+      else startRecordingFlow();
+    });
+
+    // Init
+    applyVisualSettings();
+    renderScript();
+    initCamera();
+  </script>
+</body>
+</html>
